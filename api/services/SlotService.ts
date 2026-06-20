@@ -110,28 +110,7 @@ export const SlotService = {
       throw new Error('Slot is not a merged slot');
     }
 
-    const originalSlots = slot.mergedFrom
-      .map((id) => SlotRepository.findById(id))
-      .filter((s): s is TimeSlot => s !== null);
-
-    const result: TimeSlot[] = [];
-
-    for (const originalSlot of originalSlots) {
-      const newSlot = SlotRepository.create(
-        originalSlot.laneId,
-        originalSlot.ticketId,
-        originalSlot.itemId,
-        originalSlot.startTime,
-        originalSlot.endTime,
-        false,
-        undefined
-      );
-      result.push(newSlot);
-    }
-
-    SlotRepository.cancelSlot(slotId);
-
-    return result;
+    return SlotRepository.splitAndRecoverMergedSlot(slotId, slot.mergedFrom);
   },
 
   cancelSlot(slotId: string, reason?: string): TimeSlot | null {
@@ -141,13 +120,7 @@ export const SlotService = {
     }
 
     if (slot.isMerged && slot.mergedFrom) {
-      const splitSlots = SlotService.splitSlot(slotId);
-      if (splitSlots) {
-        for (const s of splitSlots) {
-          SlotRepository.cancelSlot(s.id);
-        }
-      }
-      return SlotRepository.findById(slotId);
+      return SlotRepository.cancelMergedSlot(slotId, slot.mergedFrom);
     }
 
     return SlotRepository.cancelSlot(slotId);

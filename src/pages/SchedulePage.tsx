@@ -17,7 +17,7 @@ export default function SchedulePage() {
   const [selectedSlots, setSelectedSlots] = useState<string[]>([]);
   const { slots, fetchSlots, loading } = useSlotStore();
   const { lanes, fetchLanes } = useLaneStore();
-  const { tickets, fetchQueue, currentCalling, processingTickets } = useQueueStore();
+  const { tickets, fetchQueue, currentCalling, processingTickets, fetchCurrentCalling, fetchProcessing } = useQueueStore();
   const { showNotification } = useAppStore();
 
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
@@ -38,7 +38,9 @@ export default function SchedulePage() {
   useEffect(() => {
     fetchLanes();
     fetchQueue();
-  }, [fetchLanes, fetchQueue]);
+    fetchCurrentCalling();
+    fetchProcessing();
+  }, [fetchLanes, fetchQueue, fetchCurrentCalling, fetchProcessing]);
 
   useEffect(() => {
     fetchSlots({

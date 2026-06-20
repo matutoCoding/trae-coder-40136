@@ -52,7 +52,7 @@ export const QueueService = {
 
     const maxPosition = QueueRepository.getMaxPosition();
     QueueRepository.updatePosition(ticketId, maxPosition + 1);
-    return QueueRepository.updateStatus(ticketId, 'missed');
+    return QueueRepository.updateStatus(ticketId, 'waiting');
   },
 
   requeueMissed(ticketId: string): QueueTicket | null {

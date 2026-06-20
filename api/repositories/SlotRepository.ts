@@ -85,6 +85,7 @@ export const SlotRepository = {
       LEFT JOIN inspection_items ii ON ts.item_id = ii.id
       LEFT JOIN queue_tickets qt ON ts.ticket_id = qt.id
       WHERE ts.lane_id = ?
+        AND ts.status != 'cancelled'
     `;
     const params: any[] = [laneId];
 
@@ -134,6 +135,7 @@ export const SlotRepository = {
       LEFT JOIN inspection_items ii ON ts.item_id = ii.id
       LEFT JOIN queue_tickets qt ON ts.ticket_id = qt.id
       WHERE ts.ticket_id = ?
+        AND ts.status != 'cancelled'
       ORDER BY ts.start_time ASC
     `).all(ticketId);
 
@@ -305,5 +307,46 @@ export const SlotRepository = {
   cancelSlot(id: string): TimeSlot | null {
     db.prepare("UPDATE time_slots SET status = 'cancelled' WHERE id = ?").run(id);
     return findSlotWithRelations(id);
+  },
+
+  splitAndRecoverMergedSlot(mergedSlotId: string, mergedFromIds: string[]): TimeSlot[] | null {
+    const tx = db.transaction(() => {
+      const result: TimeSlot[] = [];
+
+      for (const originalId of mergedFromIds) {
+        db.prepare("UPDATE time_slots SET status = 'scheduled' WHERE id = ?").run(originalId);
+        const recovered = findSlotWithRelations(originalId);
+        if (recovered) {
+          result.push(recovered);
+        }
+      }
+
+      db.prepare('DELETE FROM time_slots WHERE id = ?').run(mergedSlotId);
+
+      return result.sort((a, b) => a.startTime.getTime() - b.startTime.getTime());
+    });
+
+    try {
+      return tx();
+    } catch (e) {
+      return null;
+    }
+  },
+
+  cancelMergedSlot(mergedSlotId: string, mergedFromIds: string[]): TimeSlot | null {
+    const tx = db.transaction(() => {
+      for (const originalId of mergedFromIds) {
+        db.prepare("UPDATE time_slots SET status = 'cancelled' WHERE id = ?").run(originalId);
+      }
+      db.prepare('DELETE FROM time_slots WHERE id = ?').run(mergedSlotId);
+      return null;
+    });
+
+    try {
+      tx();
+      return findSlotWithRelations(mergedFromIds[0]) || null;
+    } catch (e) {
+      return null;
+    }
   }
 };

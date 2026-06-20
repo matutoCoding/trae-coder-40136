@@ -5,7 +5,32 @@ import type { QueueTicket } from '../../shared/types';
 
 export const MissedService = {
   getMissedTickets(): QueueTicket[] {
-    return QueueRepository.listMissed();
+    const allTickets = QueueRepository.listMissed();
+    const waitingTickets = QueueRepository.listWaiting();
+    const processingTickets = QueueRepository.listProcessing();
+    const callingTickets = QueueRepository.findByStatus('calling');
+    const voidTickets = QueueRepository.findByStatus('void');
+    
+    const allRelated = [...allTickets, ...waitingTickets, ...processingTickets, ...callingTickets, ...voidTickets];
+    
+    const seen = new Set<string>();
+    const result: QueueTicket[] = [];
+    
+    for (const ticket of allRelated) {
+      if (seen.has(ticket.id)) continue;
+      if (ticket.missedCount <= 0 && ticket.status !== 'void') continue;
+      if (ticket.status === 'completed') continue;
+      seen.add(ticket.id);
+      result.push(ticket);
+    }
+    
+    return result.sort((a, b) => {
+      const statusOrder: Record<string, number> = { missed: 0, calling: 1, waiting: 2, processing: 3, void: 4 };
+      const orderA = statusOrder[a.status] ?? 99;
+      const orderB = statusOrder[b.status] ?? 99;
+      if (orderA !== orderB) return orderA - orderB;
+      return a.position - b.position;
+    });
   },
 
   requeueToEnd(ticketId: string): QueueTicket | null {
