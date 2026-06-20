@@ -18,15 +18,19 @@ export const MissedService = {
 
   getMissedStats(): { todayMissed: number; totalMissed: number; autoVoided: number } {
     const today = new Date().toISOString().split('T')[0];
-    const allTickets = QueueRepository.listMissed();
+    const missedTickets = QueueRepository.listMissed();
+    const voidTickets = QueueRepository.findByStatus('void');
+    const allRelatedTickets = [...missedTickets, ...voidTickets];
 
-    const todayMissed = allTickets.filter(
-      (t) => t.createdAt.toISOString().split('T')[0] === today
+    const todayMissed = allRelatedTickets.filter(
+      (t) => t.missedCount > 0 && t.createdAt.toISOString().split('T')[0] === today
     ).length;
 
-    const totalMissed = allTickets.length;
+    const totalMissed = allRelatedTickets.filter(
+      (t) => t.missedCount > 0
+    ).length;
 
-    const autoVoided = allTickets.filter((t) => t.consecutiveMissed >= 3).length;
+    const autoVoided = voidTickets.filter((t) => t.consecutiveMissed >= 3).length;
 
     return {
       todayMissed,

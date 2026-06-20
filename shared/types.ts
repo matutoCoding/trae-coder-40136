@@ -72,6 +72,9 @@ export interface InspectionRecord {
   certificateNumber?: string;
   certificateIssuedAt?: Date;
   notes?: string;
+  vehicle?: Vehicle;
+  ticket?: QueueTicket;
+  lane?: InspectionLane;
 }
 
 export interface ApiResponse<T> {

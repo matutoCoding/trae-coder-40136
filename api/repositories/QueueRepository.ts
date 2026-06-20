@@ -127,7 +127,13 @@ export const QueueRepository = {
 
   complete(id: string): QueueTicket | null {
     const now = new Date().toISOString();
-    db.prepare("UPDATE queue_tickets SET status = 'completed', completed_at = ? WHERE id = ?").run(now, id);
+    db.prepare(`
+      UPDATE queue_tickets 
+      SET status = 'completed', 
+          completed_at = ?, 
+          consecutive_missed = 0 
+      WHERE id = ?
+    `).run(now, id);
     return findWithVehicle(id);
   },
 
@@ -140,7 +146,7 @@ export const QueueRepository = {
     const now = new Date().toISOString();
     db.prepare(`
       UPDATE queue_tickets 
-      SET status = 'calling', called_at = ?, consecutive_missed = 0 
+      SET status = 'calling', called_at = ?
       WHERE id = ?
     `).run(now, id);
     return findWithVehicle(id);

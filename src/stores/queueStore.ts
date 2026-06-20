@@ -21,7 +21,7 @@ interface QueueState {
   fetchCurrentCalling: () => Promise<void>;
 }
 
-export const useQueueStore = create<QueueState>((set) => ({
+export const useQueueStore = create<QueueState>((set, get) => ({
   tickets: [],
   currentCalling: [],
   processingTickets: [],
@@ -48,7 +48,13 @@ export const useQueueStore = create<QueueState>((set) => ({
   callNext: async (laneId) => {
     const res = await queueApi.callNext(laneId);
     if (res.success && res.data) {
-      return res.data;
+      const calledTicket = res.data;
+      set((state) => ({
+        tickets: state.tickets.filter((t) => t.id !== calledTicket.id),
+        currentCalling: [calledTicket],
+        processingTickets: state.processingTickets,
+      }));
+      return calledTicket;
     }
     return null;
   },
@@ -56,6 +62,7 @@ export const useQueueStore = create<QueueState>((set) => ({
   recall: async (ticketId) => {
     const res = await queueApi.recall(ticketId);
     if (res.success && res.data) {
+      set({ currentCalling: [res.data] });
       return res.data;
     }
     return null;
@@ -64,9 +71,20 @@ export const useQueueStore = create<QueueState>((set) => ({
   markMissed: async (ticketId) => {
     const res = await queueApi.markMissed(ticketId);
     if (res.success && res.data) {
-      set((state) => ({
-        tickets: state.tickets.filter((t) => t.id !== ticketId),
-      }));
+      const missedTicket = res.data;
+      set((state) => {
+        const newTickets = state.tickets.filter((t) => t.id !== ticketId);
+        const newCalling = state.currentCalling.filter((t) => t.id !== ticketId);
+        const isVoided = missedTicket.status === 'void';
+        if (!isVoided) {
+          newTickets.push(missedTicket);
+        }
+        return {
+          tickets: newTickets,
+          currentCalling: newCalling,
+          processingTickets: state.processingTickets.filter((t) => t.id !== ticketId),
+        };
+      });
       return res.data;
     }
     return null;
@@ -74,7 +92,15 @@ export const useQueueStore = create<QueueState>((set) => ({
 
   complete: async (data) => {
     const res = await queueApi.complete(data);
-    return res.success;
+    if (res.success) {
+      set((state) => ({
+        currentCalling: state.currentCalling.filter((t) => t.id !== data.ticketId),
+        processingTickets: state.processingTickets.filter((t) => t.id !== data.ticketId),
+        tickets: state.tickets.filter((t) => t.id !== data.ticketId),
+      }));
+      return true;
+    }
+    return false;
   },
 
   fetchProcessing: async () => {

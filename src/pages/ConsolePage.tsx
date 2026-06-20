@@ -1,12 +1,12 @@
 import { useState, useEffect } from 'react';
-import { Volume2, VolumeX, Mic, MicOff, SkipForward, Check, AlertTriangle } from 'lucide-react';
+import { Volume2, VolumeX, Mic, AlertTriangle, Check, Users } from 'lucide-react';
 import { useQueueStore } from '@/stores/queueStore';
 import { useLaneStore } from '@/stores/laneStore';
 import { useAppStore } from '@/stores/appStore';
 import TicketCard from '@/components/TicketCard';
 import Empty from '@/components/Empty';
 import { LoadingSpinner } from '@/components/Loading';
-import { formatTime, formatTicketNumber, statusLabel } from '@/utils/format';
+import { formatTime, formatTicketNumber, statusLabel, vehicleTypeLabel } from '@/utils/format';
 import type { QueueTicket } from '@/types';
 
 export default function ConsolePage() {
@@ -38,64 +38,81 @@ export default function ConsolePage() {
     ]);
   };
 
+  const currentCallingTicket = currentCalling.length > 0 ? currentCalling[0] : null;
+
   const handleCallNext = async () => {
     if (!selectedLane) {
       showNotification('请先选择检测线', 'warning');
       return;
     }
+    if (currentCallingTicket) {
+      showNotification('当前还有未处理的叫号，请先完成或过号', 'warning');
+      return;
+    }
     const ticket = await callNext(selectedLane);
     if (ticket) {
-      addLog(`叫号：${ticket.ticketNumber} - ${ticket.vehicle.plateNumber}`, 'success');
-      showNotification(`已叫号 ${ticket.ticketNumber}`, 'success');
+      addLog(`叫号：${ticket.ticketNumber} - ${ticket.vehicle.plateNumber} (${vehicleTypeLabel(ticket.vehicle.vehicleType)})`, 'success');
+      showNotification(`已叫号 ${ticket.ticketNumber} - ${ticket.vehicle.plateNumber}`, 'success');
     } else {
       showNotification('没有等待的车辆', 'info');
     }
   };
 
   const handleRecall = async () => {
-    if (!selectedTicket) {
-      showNotification('请先选择要重叫的号码', 'warning');
+    const targetTicket = currentCallingTicket || selectedTicket;
+    if (!targetTicket) {
+      showNotification('请先叫号或选择要重叫的号码', 'warning');
       return;
     }
-    const ticket = await recall(selectedTicket.id);
+    const ticket = await recall(targetTicket.id);
     if (ticket) {
-      addLog(`重叫：${ticket.ticketNumber}`, 'info');
-      showNotification('已重新叫号', 'success');
+      addLog(`重叫：${ticket.ticketNumber} - ${ticket.vehicle.plateNumber}`, 'info');
+      showNotification(`已重新叫号 ${ticket.ticketNumber}`, 'success');
     }
   };
 
   const handleMissed = async () => {
-    if (!selectedTicket) {
-      showNotification('请先选择要过号的号码', 'warning');
+    const targetTicket = currentCallingTicket || selectedTicket;
+    if (!targetTicket) {
+      showNotification('请先叫号或选择要过号的号码', 'warning');
       return;
     }
-    const ticket = await markMissed(selectedTicket.id);
+    const ticket = await markMissed(targetTicket.id);
     if (ticket) {
-      addLog(`过号：${ticket.ticketNumber}（第${ticket.missedCount}次）`, 'warning');
-      showNotification(`已标记过号 ${ticket.ticketNumber}`, 'warning');
+      if (ticket.status === 'void') {
+        addLog(`作废：${ticket.ticketNumber}（连续过号${ticket.consecutiveMissed}次，自动作废）`, 'error');
+        showNotification(`${ticket.ticketNumber} 连续过号${ticket.consecutiveMissed}次，已自动作废`, 'error');
+      } else {
+        addLog(`过号：${ticket.ticketNumber}（连续第${ticket.consecutiveMissed}次）`, 'warning');
+        showNotification(`已标记过号 ${ticket.ticketNumber}（连续第${ticket.consecutiveMissed}次）`, 'warning');
+      }
       setSelectedTicket(null);
     }
   };
 
   const handleComplete = async () => {
-    if (!selectedTicket) {
-      showNotification('请先选择要完成的号码', 'warning');
+    const targetTicket = currentCallingTicket || selectedTicket;
+    if (!targetTicket) {
+      showNotification('请先叫号或选择要完成的号码', 'warning');
       return;
     }
     const success = await complete({
-      ticketId: selectedTicket.id,
+      ticketId: targetTicket.id,
       result: 'pass',
       inspector: '系统',
     });
     if (success) {
-      addLog(`完成：${selectedTicket.ticketNumber}`, 'success');
-      showNotification('检测完成', 'success');
+      addLog(`完成：${targetTicket.ticketNumber} - ${targetTicket.vehicle.plateNumber}，已创建检测记录`, 'success');
+      showNotification(`检测完成 ${targetTicket.ticketNumber}，请到合格标核发页面核发`, 'success');
       setSelectedTicket(null);
     }
   };
 
   const waitingTickets = tickets.filter((t) => t.status === 'waiting');
   const currentLane = lanes.find((l) => l.id === selectedLane);
+  const assignedLaneName = currentCallingTicket 
+    ? lanes.find((l) => l.id === currentCallingTicket.assignedLaneId)?.name || currentLane?.name
+    : currentLane?.name;
 
   return (
     <div className="min-h-screen bg-gov-dark p-6">
@@ -131,7 +148,7 @@ export default function ConsolePage() {
       <div className="grid grid-cols-12 gap-6 h-[calc(100vh-180px)]">
         <div className="col-span-4 bg-gov-light/30 rounded-2xl border border-gov-light/30 backdrop-blur-sm p-4 flex flex-col">
           <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-yellow-500 animate-pulse" />
+            <Users size={18} />
             等待队列 ({waitingTickets.length})
           </h2>
           <div className="flex-1 overflow-y-auto space-y-3">
@@ -151,51 +168,88 @@ export default function ConsolePage() {
         </div>
 
         <div className="col-span-4 flex flex-col gap-6">
-          <div className="flex-1 bg-gov-light/30 rounded-2xl border border-gov-light/30 backdrop-blur-sm p-6 flex flex-col items-center justify-center">
+          <div className={`flex-1 rounded-2xl border backdrop-blur-sm p-6 flex flex-col items-center justify-center transition-all ${
+            currentCallingTicket 
+              ? 'bg-gradient-to-br from-gov-accent/30 to-purple-600/20 border-gov-glow/50' 
+              : 'bg-gov-light/30 border-gov-light/30'
+          }`}>
             <p className="text-gray-400 mb-4">当前叫号</p>
-            {currentCalling.length > 0 ? (
+            {currentCallingTicket ? (
               <div className="text-center animate-pulse">
-                <p className="text-6xl font-mono font-bold text-gov-glow mb-4">
-                  {formatTicketNumber(currentCalling[0].ticketNumber)}
+                <p className="text-7xl font-mono font-bold text-gov-glow mb-4 tracking-wider">
+                  {formatTicketNumber(currentCallingTicket.ticketNumber)}
                 </p>
-                <p className="text-2xl font-mono text-white">
-                  {currentCalling[0].vehicle.plateNumber}
+                <p className="text-3xl font-mono text-white mb-2">
+                  {currentCallingTicket.vehicle.plateNumber}
                 </p>
-                <p className="text-gov-glow mt-2">{currentLane?.name}</p>
+                <p className="text-lg text-gray-300">
+                  {vehicleTypeLabel(currentCallingTicket.vehicle.vehicleType)}
+                </p>
+                <p className="text-gov-glow mt-4 text-lg font-medium">
+                  {assignedLaneName}
+                </p>
+                {currentCallingTicket.consecutiveMissed > 0 && (
+                  <p className="mt-3 text-sm text-yellow-400">
+                    ⚠ 已连续过号 {currentCallingTicket.consecutiveMissed} 次（再不过来将作废）
+                  </p>
+                )}
               </div>
             ) : (
-              <p className="text-4xl text-gray-500">--</p>
+              <div className="text-center">
+                <p className="text-5xl text-gray-600 mb-3">--</p>
+                <p className="text-gray-500">点击"叫号"按钮开始叫号</p>
+              </div>
             )}
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <button
               onClick={handleCallNext}
-              className="py-4 rounded-xl bg-gov-accent text-white font-medium hover:bg-gov-glow transition-colors flex items-center justify-center gap-2"
+              disabled={!!currentCallingTicket}
+              className={`py-4 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 text-lg ${
+                currentCallingTicket 
+                  ? 'bg-gray-600 text-gray-400 cursor-not-allowed' 
+                  : 'bg-gov-accent text-white hover:bg-gov-glow'
+              }`}
             >
-              <Mic size={20} />
-              叫号
+              <Mic size={22} />
+              叫下一个
             </button>
             <button
               onClick={handleRecall}
-              className="py-4 rounded-xl bg-blue-600 text-white font-medium hover:bg-blue-500 transition-colors flex items-center justify-center gap-2"
+              disabled={!currentCallingTicket && !selectedTicket}
+              className={`py-4 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 text-lg ${
+                !currentCallingTicket && !selectedTicket
+                  ? 'bg-gray-600 text-gray-400 cursor-not-allowed'
+                  : 'bg-blue-600 text-white hover:bg-blue-500'
+              }`}
             >
-              <MicOff size={20} />
-              重叫
+              <Volume2 size={22} />
+              重叫当前
             </button>
             <button
               onClick={handleMissed}
-              className="py-4 rounded-xl bg-yellow-600 text-white font-medium hover:bg-yellow-500 transition-colors flex items-center justify-center gap-2"
+              disabled={!currentCallingTicket && !selectedTicket}
+              className={`py-4 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 text-lg ${
+                !currentCallingTicket && !selectedTicket
+                  ? 'bg-gray-600 text-gray-400 cursor-not-allowed'
+                  : 'bg-yellow-600 text-white hover:bg-yellow-500'
+              }`}
             >
-              <AlertTriangle size={20} />
-              过号
+              <AlertTriangle size={22} />
+              过号（当前）
             </button>
             <button
               onClick={handleComplete}
-              className="py-4 rounded-xl bg-green-600 text-white font-medium hover:bg-green-500 transition-colors flex items-center justify-center gap-2"
+              disabled={!currentCallingTicket && !selectedTicket}
+              className={`py-4 rounded-xl font-medium transition-colors flex items-center justify-center gap-2 text-lg ${
+                !currentCallingTicket && !selectedTicket
+                  ? 'bg-gray-600 text-gray-400 cursor-not-allowed'
+                  : 'bg-green-600 text-white hover:bg-green-500'
+              }`}
             >
-              <Check size={20} />
-              完成
+              <Check size={22} />
+              完成检测
             </button>
           </div>
 
@@ -204,10 +258,11 @@ export default function ConsolePage() {
             <div className="space-y-2">
               {logs.map((log, i) => (
                 <div key={i} className="text-xs flex gap-2">
-                  <span className="text-gray-500">{log.time}</span>
+                  <span className="text-gray-500 flex-shrink-0">{log.time}</span>
                   <span className={`${
                     log.type === 'success' ? 'text-green-400' :
-                    log.type === 'warning' ? 'text-yellow-400' : 'text-gray-400'
+                    log.type === 'warning' ? 'text-yellow-400' :
+                    log.type === 'error' ? 'text-red-400' : 'text-gray-400'
                   }`}>{log.message}</span>
                 </div>
               ))}
@@ -220,8 +275,8 @@ export default function ConsolePage() {
 
         <div className="col-span-4 bg-gov-light/30 rounded-2xl border border-gov-light/30 backdrop-blur-sm p-4 flex flex-col">
           <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
-            正在检测 ({processingTickets.length})
+            <Check size={18} />
+            检测完成/进行中 ({processingTickets.length})
           </h2>
           <div className="flex-1 overflow-y-auto space-y-3">
             {processingTickets.length > 0 ? (
@@ -239,11 +294,11 @@ export default function ConsolePage() {
                     </span>
                   </div>
                   <p className="font-mono text-white">{ticket.vehicle.plateNumber}</p>
-                  <p className="text-sm text-gray-400 mt-1">{currentLane?.name}</p>
+                  <p className="text-sm text-gray-400 mt-1">{lanes.find(l => l.id === ticket.assignedLaneId)?.name}</p>
                 </div>
               ))
             ) : (
-              <Empty description="暂无正在检测的车辆" />
+              <Empty description="暂无已完成检测的车辆" />
             )}
           </div>
         </div>

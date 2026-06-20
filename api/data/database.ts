@@ -100,7 +100,7 @@ export function rowToTimeSlot(row: any, item?: any, ticket?: any) {
   };
 }
 
-export function rowToInspectionRecord(row: any) {
+export function rowToInspectionRecord(row: any, vehicle?: any, ticket?: any, lane?: any) {
   return {
     id: row.id,
     ticketId: row.ticket_id,
@@ -111,6 +111,9 @@ export function rowToInspectionRecord(row: any) {
     inspectionDate: new Date(row.inspection_date),
     certificateNumber: row.certificate_number,
     certificateIssuedAt: row.certificate_issued_at ? new Date(row.certificate_issued_at) : undefined,
-    notes: row.notes
+    notes: row.notes,
+    vehicle: vehicle || undefined,
+    ticket: ticket || undefined,
+    lane: lane || undefined,
   };
 }
